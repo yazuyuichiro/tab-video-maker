@@ -37,6 +37,8 @@ export interface Note {
   rest?: boolean;
   /** じゃらーんと弾く矢印 */
   strum?: Strum;
+  /** ブリッジミュート（P.M.）。付いている時だけ true（付いていない時は項目ごと省く） */
+  palmMute?: boolean;
 }
 
 export interface Measure {

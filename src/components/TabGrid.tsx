@@ -15,6 +15,7 @@ import {
   setRest,
   setSegment,
   setStrum,
+  togglePalmMuteInRange,
 } from '../lib/songOps';
 import { tokenizeLyrics } from '../lib/lyrics';
 import { measureCells, measureTicks, noteEndTick, parseTimeSignature, segmentLabel, type Cell } from '../lib/timing';
@@ -55,6 +56,7 @@ const PICK_OPTIONS: ComboOption[] = [
   { value: '⊓', label: '⊓', title: 'ダウン (D)' },
   { value: 'V', label: 'V', title: 'アップ (U)' },
   { value: '休', label: '休', title: '休符：直前の音をここで止める (R)', className: 'text-red-300' },
+  { value: 'PM', label: 'PM', title: 'ブリッジミュート（P.M.）を付ける / 外す (M)', className: 'text-[10px]' },
   { value: '', label: '消', title: 'なし', className: 'text-zinc-400' },
 ];
 
@@ -96,13 +98,14 @@ function pickText(n: Note | undefined): string {
   return '';
 }
 
-/** 入力文字からピッキングを判定（最後に打った文字を優先） */
-function parsePick(t: string): Picking | 'rest' | undefined {
+/** 入力文字からピッキングを判定（最後に打った文字を優先）。M はブリッジミュートの切り替え */
+function parsePick(t: string): Picking | 'rest' | 'pm' | undefined {
   if (t === '') return null;
   const c = t.slice(-1);
   if (/[dD⊓↓]/.test(c)) return 'down';
   if (/[uUvV↑]/.test(c)) return 'up';
   if (/[rR休]/.test(c)) return 'rest';
+  if (/[mM]/.test(c)) return 'pm';
   return undefined;
 }
 
@@ -253,6 +256,17 @@ export function TabGrid({ store, measureIdx, range, strings, onSelect, onMove, o
       }
     }
     return map;
+  }, [m, ts, cells]);
+
+  // ブリッジミュート（P.M.）が掛かっているマス（P.M. の音符のマスと、その音が伸びているマス）
+  const palmMuted = useMemo(() => {
+    const set = new Set<number>();
+    for (const n of m.notes) {
+      if (!n.palmMute || n.rest) continue;
+      const end = noteEndTick(m, n, ts);
+      for (const c of cells) if (c.tick >= n.tick && c.tick < end) set.add(c.index);
+    }
+    return set;
   }, [m, ts, cells]);
 
   // 小節をまたいだ移動後のフォーカス
@@ -425,8 +439,9 @@ export function TabGrid({ store, measureIdx, range, strings, onSelect, onMove, o
         <div className={`${head} text-zinc-400`}>ピック</div>
         {cells.map((c) => {
           const n = findNote(m, c.tick);
-          const apply = (v: Picking | 'rest' | undefined) => {
+          const apply = (v: Picking | 'rest' | 'pm' | undefined) => {
             if (v === undefined) return;
+            if (v === 'pm') return update((d) => togglePalmMuteInRange(d, base + c.tick, base + c.tick + c.len));
             edit((mm) => {
               if (v === 'rest') setRest(mm, c.tick, true);
               else {
@@ -444,11 +459,17 @@ export function TabGrid({ store, measureIdx, range, strings, onSelect, onMove, o
                 onText={(t) => apply(parsePick(t))}
                 options={PICK_OPTIONS}
                 onPick={(v) => apply(parsePick(v))}
-                columns={4}
-                title="D=ダウン U=アップ R=休符"
+                columns={5}
+                title={n?.palmMute ? 'ブリッジミュート（P.M.）あり　D=ダウン U=アップ R=休符 M=P.M.' : 'D=ダウン U=アップ R=休符 M=P.M.'}
                 className={n?.rest ? 'font-bold text-red-400' : 'font-bold text-zinc-100'}
                 onFocus={() => focusCell(c, null)}
               />
+              {palmMuted.has(c.index) && (
+                <div className="pointer-events-none absolute inset-x-0 top-0.5 border-t border-dashed border-zinc-400" />
+              )}
+              {n?.palmMute && (
+                <span className="pointer-events-none absolute top-0.5 left-0.5 text-[8px] leading-none font-bold text-zinc-300">PM</span>
+              )}
             </div>
           );
         })}

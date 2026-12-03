@@ -138,6 +138,9 @@ export function Editor({ store, measureIdx, onMeasureChange, range, strings, onS
           <P keys="Alt+↑" title="同じ音のまま1弦側の弦へ移動" onClick={() => cmd.stringMove(-1)}>弦↑</P>
           <P keys="Alt+↓" title="同じ音のまま6弦側の弦へ移動" onClick={() => cmd.stringMove(1)}>弦↓</P>
         </Group>
+        <Group label="奏法">
+          <P keys="Shift+M" title="選択範囲の音にブリッジミュート（P.M.）を付ける / 外す" onClick={cmd.palmMute}>P.M.</P>
+        </Group>
         <select
           className="h-6 rounded border border-zinc-700 bg-zinc-800 px-1 text-xs"
           value=""

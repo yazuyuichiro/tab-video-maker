@@ -115,6 +115,7 @@ export function setRest(m: Measure, tick: number, on: boolean) {
     n.frets = emptyFrets();
     n.picking = null;
     n.nuance = null;
+    delete n.palmMute;
   }
   pruneNote(m, tick);
 }
@@ -582,6 +583,20 @@ export function applyToNotesInRange(song: Song, start: number, end: number, fn: 
   for (const [m, tick] of targets) fn(m, tick);
 }
 
+/**
+ * 範囲内の音を鳴らす音符のブリッジミュート（P.M.）を切り替える（Shift+M）。
+ * 全部に付いていれば外し、それ以外は全部に付ける。休符や空のマスには付けない
+ */
+export function togglePalmMuteInRange(song: Song, start: number, end: number) {
+  const notes: Note[] = [];
+  eachPlayedIn(song, start, end, (n) => notes.push(n));
+  const on = !notes.every((n) => n.palmMute);
+  for (const n of notes) {
+    if (on) n.palmMute = true;
+    else delete n.palmMute;
+  }
+}
+
 /** 選択弦のフレットを delta だけずらす（A / D キー） */
 export function shiftFrets(song: Song, start: number, end: number, strings: StringSel, delta: number) {
   eachPlayedIn(song, start, end, (n) => {
@@ -648,6 +663,7 @@ export function splitInRange(song: Song, start: number, end: number, duplicate: 
         copy.frets = cloneFrets(prev.frets);
         copy.picking = prev.picking === 'down' ? 'up' : prev.picking === 'up' ? 'down' : null;
         if (prev.nuance === 'mute') copy.nuance = 'mute';
+        if (prev.palmMute) copy.palmMute = true;
         m.notes.push(copy);
         m.notes.sort((a, b) => a.tick - b.tick);
         prev = copy;
@@ -766,6 +782,8 @@ export function pasteRhythm(song: Song, dest: number, clip: Clip) {
     n.nuance = note.nuance;
     n.strum = note.strum ?? null;
     n.rest = note.rest;
+    if (note.palmMute && !note.rest) n.palmMute = true;
+    else delete n.palmMute;
     n.frets = cloneFrets(note.frets);
     const target: Frets | null = shape;
     if (target && hasFrets(note)) {

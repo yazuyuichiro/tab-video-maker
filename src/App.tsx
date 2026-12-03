@@ -34,6 +34,7 @@ import {
   shiftFrets,
   shiftStringSel,
   splitInRange,
+  togglePalmMuteInRange,
   type Clip,
 } from './lib/songOps';
 import { Header } from './components/Header';
@@ -72,6 +73,8 @@ export interface EditorCommands {
   rest: () => void;
   nuance: (n: Exclude<Nuance, null>) => void;
   strum: (dir: 'up' | 'down') => void;
+  /** ブリッジミュート（P.M.）を付ける / 外す */
+  palmMute: () => void;
   fretShift: (delta: number) => void;
   /** 戻り値は移動後の選択弦 */
   stringMove: (dir: -1 | 1) => StringSel;
@@ -236,6 +239,7 @@ export default function App() {
       const v = firstNote()?.strum === dir ? null : dir;
       update((d) => applyToNotesInRange(d, start, end, (m, t) => setStrum(m, t, v)));
     },
+    palmMute: () => update((d) => togglePalmMuteInRange(d, start, end)),
     fretShift: (delta) => update((d) => shiftFrets(d, start, end, strings, delta)),
     stringMove: (dir) => {
       update((d) => moveToAdjacentString(d, start, end, strings, dir));
@@ -296,6 +300,8 @@ export default function App() {
       if (key === 'n') return done(), cmd.picking('down');
       if (key === 'v') return done(), cmd.picking('up');
       if (key === 'r') return done(), cmd.rest();
+      // Shift+M = ブリッジミュート（M だけはミュート/ブラッシング）
+      if (key === 'm' && e.shiftKey) return done(), cmd.palmMute();
       if (key in NUANCE_KEYS) return done(), cmd.nuance(NUANCE_KEYS[key]);
       if (key === 'j') return done(), cmd.strum('up');
       if (key === 'k') return done(), cmd.strum('down');

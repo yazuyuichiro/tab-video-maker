@@ -79,6 +79,7 @@ function normalizeNote(v: unknown, legacyTicksPerSlot: number): Note | null {
     chord: str(o.chord),
     rest: o.rest === true,
     strum: o.strum === 'up' || o.strum === 'down' ? o.strum : null,
+    ...(o.palmMute === true && o.rest !== true ? { palmMute: true } : {}),
   };
 }
 

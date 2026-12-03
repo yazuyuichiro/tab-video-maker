@@ -389,6 +389,9 @@ export function renderFrame(
   }
   ctx.globalAlpha = 1;
 
+  // 6b. ブリッジミュート（P.M.）: ピッキングの段に「P.M. - - - ┐」。ピッキングの記号はこの上に描く
+  drawPalmMutes(ctx, tl, pageStart, pageEnd, qNow, xOf, xEnd, s);
+
   // 7. 音符
   const fretFont = font(15 * s, 800);
   const boxH = 17 * s;
@@ -475,6 +478,50 @@ export function renderFrame(
   }
 
   ctx.restore();
+}
+
+/**
+ * ブリッジミュート（P.M.）の範囲。最初の音の左に「P.M.」、音の上を点線でつなぎ、範囲の終わりに縦の短い線。
+ * 前のページから続く範囲は、ページの頭にも「P.M.」を出す
+ */
+function drawPalmMutes(
+  ctx: CanvasRenderingContext2D,
+  tl: Timeline,
+  pageStart: number,
+  pageEnd: number,
+  qNow: number,
+  xOf: (q: number) => number,
+  xEnd: (q: number) => number,
+  s: number,
+) {
+  const EPS = 1e-6;
+  // ピッキングの段の少し上（ページ頭で小節番号と重ならない高さ）
+  const y = (L.pickY - 3) * s;
+  ctx.font = font(13 * s, 800);
+  for (const r of tl.palmMutes) {
+    if (r.q1 <= pageStart + EPS || r.q0 >= pageEnd - EPS) continue;
+    const xa = xOf(Math.max(r.q0, pageStart));
+    const ends = r.q1 <= pageEnd + EPS;
+    const xb = Math.max(xEnd(Math.min(r.q1, pageEnd)) - (ends ? 6 * s : 0), xa);
+    ctx.globalAlpha = r.q1 <= qNow ? 0.55 : 1;
+    ctx.textAlign = 'right';
+    outlinedText(ctx, 'P.M.', xa - 10 * s, y + 1 * s, C.text, 4 * s);
+    ctx.textAlign = 'center';
+    ctx.save();
+    ctx.setLineDash([5 * s, 4 * s]);
+    ctx.beginPath();
+    ctx.moveTo(xa - 6 * s, y);
+    ctx.lineTo(xb, y);
+    outlinedStroke(ctx, C.text, 1.6 * s, 1 * s);
+    ctx.restore();
+    if (ends) {
+      ctx.beginPath();
+      ctx.moveTo(xb, y - 6 * s);
+      ctx.lineTo(xb, y + 6 * s);
+      outlinedStroke(ctx, C.text, 1.6 * s, 1 * s);
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 
 function drawNuance(

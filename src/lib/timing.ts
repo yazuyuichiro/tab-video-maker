@@ -155,9 +155,16 @@ export interface TimelineChord {
   name: string;
 }
 
+/** ブリッジミュート（P.M.）の範囲（4分音符単位）: 最初の P.M. の音から最後の P.M. の音の終わりまで */
+export interface TimelineRange {
+  q0: number;
+  q1: number;
+}
+
 export interface Timeline {
   notes: TimelineNote[];
   chords: TimelineChord[];
+  palmMutes: TimelineRange[];
   /** 各小節の開始位置（4分音符単位）。最後の要素は曲の終端 */
   barQ: number[];
   /** 拍の位置（4分音符単位、小節頭を除く） */
@@ -187,9 +194,23 @@ export function buildTimeline(song: Song): Timeline {
       if (n.chord && n.tick > 0) chords.push({ q, name: n.chord });
     }
   });
+  // P.M. の範囲: P.M. の音が続く間をひとつにする（間の休符は含める）。
+  // P.M. でない音を弾いた時と、1小節以上あいた時に切る
+  const palmMutes: TimelineRange[] = [];
+  let cur: TimelineRange | null = null;
+  for (const tn of notes) {
+    const n = tn.note;
+    if (n.rest || !isEvent(n)) continue;
+    if (!n.palmMute) {
+      cur = null;
+      continue;
+    }
+    if (cur && tn.q - cur.q1 < mq) cur.q1 = tn.q + tn.len;
+    else palmMutes.push((cur = { q0: tn.q, q1: tn.q + tn.len }));
+  }
   const total = song.measures.length * mq;
   barQ.push(total);
-  return { notes, chords, barQ, beatQ, totalQuarters: total };
+  return { notes, chords, palmMutes, barQ, beatQ, totalQuarters: total };
 }
 
 export function quarterToSec(song: Song, q: number): number {
