@@ -25,7 +25,14 @@ const CORE_CDNS = [
   `https://cdn.jsdelivr.net/npm/@ffmpeg/core@${CORE_VERSION}/dist/esm`,
 ];
 
+/** 読み込み済みのコア（Blob URL）。インスタンスを作り直す時はこれを使い、ダウンロードし直さない */
+let coreURLs: { coreURL: string; wasmURL: string } | null = null;
+
 async function loadCore(ff: FFmpeg) {
+  if (coreURLs) {
+    await ff.load(coreURLs);
+    return;
+  }
   let lastError: unknown = null;
   for (const base of CORE_CDNS) {
     try {
@@ -34,6 +41,7 @@ async function loadCore(ff: FFmpeg) {
         toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm'),
       ]);
       await ff.load({ coreURL, wasmURL });
+      coreURLs = { coreURL, wasmURL };
       return;
     } catch (e) {
       lastError = e;
@@ -78,6 +86,13 @@ export class ExportCancelled extends Error {
 
 /** 1回のエンコードに渡す生フレームデータの上限（バイト） */
 const SEGMENT_BYTES = 64 * 1024 * 1024;
+
+/**
+ * 1つのインスタンスで続けて行う exec の回数。ffmpeg.wasm は exec を繰り返すと使ったメモリが戻らず、
+ * 長い曲（4分44秒・1920×250 で約180回）では途中で "memory access out of bounds" になったため、
+ * この回数ごとにインスタンスを作り直す（コアは読み込み済みのものを使う）
+ */
+const EXECS_PER_INSTANCE = 30;
 
 /** fast: x264 ultrafast（約2倍速・ファイル大） / compact: veryfast（ファイル小） */
 export type EncodeQuality = 'fast' | 'compact';
@@ -163,8 +178,18 @@ export async function exportMp4(
     const perSeg = Math.max(1, Math.min(fps * 4, Math.floor(SEGMENT_BYTES / frameBytes)));
     const parts: Uint8Array[] = [];
     let frame = 0;
+    let execs = 0;
+    const renew = async () => {
+      ff?.off('log', onLog);
+      disposeFFmpeg();
+      ff = await getFFmpeg();
+      checkAbort();
+      ff.on('log', onLog);
+      execs = 0;
+    };
 
     while (frame < totalFrames) {
+      if (execs >= EXECS_PER_INSTANCE) await renew();
       const count = Math.min(perSeg, totalFrames - frame);
       const buf = new Uint8Array(count * frameBytes);
       for (let k = 0; k < count; k++) {
@@ -176,10 +201,11 @@ export async function exportMp4(
           checkAbort();
         }
       }
-      await ff.writeFile('in.yuv', buf);
+      await ff!.writeFile('in.yuv', buf);
       checkAbort();
+      execs++;
       // prettier-ignore
-      const ret = await ff.exec([
+      const ret = await ff!.exec([
         '-hide_banner', '-loglevel', 'error',
         '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${W}x${H}`, '-framerate', String(fps),
         '-i', 'in.yuv',
@@ -190,16 +216,18 @@ export async function exportMp4(
       ]);
       checkAbort();
       if (ret !== 0) throw new Error(`エンコードに失敗しました\n${logs.join('\n')}`);
-      const out = await ff.readFile('seg.h264');
+      const out = await ff!.readFile('seg.h264');
       parts.push(out instanceof Uint8Array ? out : new TextEncoder().encode(out));
-      await ff.deleteFile('in.yuv');
-      await ff.deleteFile('seg.h264');
+      await ff!.deleteFile('in.yuv');
+      await ff!.deleteFile('seg.h264');
       frame += count;
       report('encoding', frame);
     }
 
-    // H.264 エレメンタリストリームを連結して MP4 にまとめる
+    // H.264 エレメンタリストリームを連結して MP4 にまとめる（まとめる前にもインスタンスを作り直す）
     report('muxing', totalFrames);
+    if (execs > 0) await renew();
+    const fm = ff!;
     const size = parts.reduce((a, p) => a + p.byteLength, 0);
     const all = new Uint8Array(size);
     let off = 0;
@@ -207,18 +235,18 @@ export async function exportMp4(
       all.set(p, off);
       off += p.byteLength;
     }
-    await ff.writeFile('all.h264', all);
+    await fm.writeFile('all.h264', all);
     // prettier-ignore
-    const ret = await ff.exec([
+    const ret = await fm.exec([
       '-hide_banner', '-loglevel', 'error',
       '-framerate', String(fps), '-i', 'all.h264',
       '-c', 'copy', '-movflags', '+faststart', '-y', 'out.mp4',
     ]);
     checkAbort();
     if (ret !== 0) throw new Error(`MP4の作成に失敗しました\n${logs.join('\n')}`);
-    const mp4 = await ff.readFile('out.mp4');
-    await ff.deleteFile('all.h264');
-    await ff.deleteFile('out.mp4');
+    const mp4 = await fm.readFile('out.mp4');
+    await fm.deleteFile('all.h264');
+    await fm.deleteFile('out.mp4');
     report('done', totalFrames);
     const bytes = mp4 instanceof Uint8Array ? mp4 : new TextEncoder().encode(mp4);
     return new Blob([bytes.buffer as ArrayBuffer], { type: 'video/mp4' });
